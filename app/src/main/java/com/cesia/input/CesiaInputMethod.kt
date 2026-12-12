@@ -493,8 +493,9 @@ class CesiaInputMethod : InputMethodService(), KeyboardView.OnKeyboardActionList
     // T9 音节分隔符：直接 append ' 进 t9DigitQueue（如 542'624），供喂 Rime 切分+显示；
     // 同时用 t9DelimiterPositions 记录 ' 在第几个纯数字后（如 [3]），供选音态 buildT9SpellFeed 保留切分。
     private val t9DelimiterPositions = mutableListOf<Int>()
-    /** 取 t9DigitQueue 的纯数字视图（去掉 ' 分隔符），供选音/数字映射使用，避免 digitToInt 崩 */
-    private fun t9DigitsOnly(): String = t9DigitQueue.filter { it != '\'' }.toString()
+    /** 取 t9DigitQueue 的纯数字视图（去掉 ' 分隔符），供选音/数字映射使用，避免 digitToInt 崩。
+     *  纯逻辑已抽到 utils/T9Logic 并单测（2026-12-12 回归网第二批）。 */
+    private fun t9DigitsOnly(): String = com.cesia.input.utils.T9Logic.digitsOnly(t9DigitQueue)
     // 双击逗号插入音节分隔符（拼音歧义切分）：QWERTY 与 T9 逗号键在拼音组合中双击，
     // 在 Rime composing 末尾追加 "'" 分隔符（schema speller delimiter），把 jianai 显式切为 jia'nai / jian'ai。
     // 单击逗号维持原行为（上屏中文标点，清空组合）；双击不打断组合、仅插分隔符。
@@ -531,7 +532,7 @@ class CesiaInputMethod : InputMethodService(), KeyboardView.OnKeyboardActionList
             val py = try { PinyinMap.toFull(composed) } catch (_: Exception) { "" }
             if (py.isEmpty()) 0 else pinyinToDigits(py).length
         }
-        return (composedDigitLen + t9SpellPrefix.length).coerceIn(0, t9DigitsOnly().length)
+        return com.cesia.input.utils.T9Logic.spellCursor(composedDigitLen, t9SpellPrefix.length, t9DigitsOnly().length)
     }
     private var t9FenCiOn = false                 // 分词开关：默认关=全拼（数字直连）；开=简拼（数字间加分词符）
     private var t9FenCiLock = false               // 全拼/简拼按钮双击锁定（防误触），持久化，默认不锁
@@ -698,11 +699,11 @@ class CesiaInputMethod : InputMethodService(), KeyboardView.OnKeyboardActionList
     private fun loadClipboardDeleted() {
         val prefs = getSharedPreferences("cesia_clipboard", MODE_PRIVATE)
         val s = prefs.getString("deleted", "") ?: ""
-        clipboardDeleted = if (s.isNotEmpty()) s.split("\u0000").toSet().toMutableSet() else mutableSetOf()
+        clipboardDeleted = com.cesia.input.utils.ClipboardDeletedCodec.parse(s)
     }
     private fun saveClipboardDeleted() {
         val prefs = getSharedPreferences("cesia_clipboard", MODE_PRIVATE)
-        prefs.edit().putString("deleted", clipboardDeleted.joinToString("\u0000")).apply()
+        prefs.edit().putString("deleted", com.cesia.input.utils.ClipboardDeletedCodec.serialize(clipboardDeleted)).apply()
     }
     private fun applyClipboardFilter() {
         clipboardFilteredItems.clear()
@@ -8212,15 +8213,8 @@ private fun buildMagicPrompt(original: String, instruction: String, clipboardCon
     /** 接龙组词：将候选拼音(如 "dajia")反推成 T9 数字长度(3+2+5+4+2=5)。
      *  逐字母查 t9Map 反映射（d→3,a→2,j→5,i→4,a→2），跳过空格/分词符。仅全拼用。 */
     /** 拼音反推 T9 数字串（ziji → 9454），遇未知字母返回空串 */
-    private fun pinyinToDigits(py: String): String {
-        val sb = StringBuilder()
-        for (ch in py.lowercase()) {
-            if (ch == ' ' || ch == '\'' || ch == '·') continue
-            val key = t9Map.entries.firstOrNull { it.value.contains(ch) }?.key ?: return ""
-            sb.append(key)
-        }
-        return sb.toString()
-    }
+    private fun pinyinToDigits(py: String): String =
+        com.cesia.input.utils.T9Logic.pinyinToDigits(py)
 
     /** 1 键：单击=切换全拼/简拼（并提示）；双击=锁定/解锁当前模式（防误触，持久化） */
     private fun onFenciKeyClick() {
