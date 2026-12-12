@@ -42,6 +42,60 @@ object PinyinMap {
 
     val isReady: Boolean get() = loaded
 
+    /**
+     * 同步加载（解析+安装一步到位）。供单元测试与需要确定就绪的调用方使用；
+     * 生产路径仍走 preload 的后台线程，两者共用同一份解析逻辑（parseAndInstall），
+     * 避免测试替身与生产行为漂移（2026-12-12 回归网第一批）。
+     */
+    fun loadBlocking(context: Context): Boolean {
+        if (loaded) return true
+        synchronized(this) {
+            if (loaded) return true
+            loading = true
+        }
+        return try {
+            val t0 = System.currentTimeMillis()
+            val json = context.assets.open("pinyin_dict.json")
+                .bufferedReader().use { it.readText() }
+            parseAndInstall(json, t0)
+            loaded
+        } catch (e: Throwable) {
+            Log.e(TAG, "拼音表同步加载失败: ${e.message}")
+            false
+        } finally {
+            loading = false
+        }
+    }
+
+    /** 解析词典 JSON 并安装到内存（首次读音优先 + 合法拼音集 v 归一）。 */
+    private fun parseAndInstall(json: String, t0: Long) {
+        val obj = JSONObject(json)
+        // 预估容量，避免反复扩容
+        val map = HashMap<Char, String>(20000)
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val py = keys.next()
+            val chars = obj.optString(py)
+            for (c in chars) {
+                // 首次出现的读音优先（json 中常用读音在前）
+                if (!map.containsKey(c)) map[c] = py
+            }
+        }
+        charToPinyin = map
+        loaded = true
+        // 构建全拼音集合（无声调，ü→v 归一），供 T9 段「合法拼音」静态查表。
+        // json 中 ü 存储形式可能是 v 或 u，统一归一为 v 后入库，避免查表漏匹配。
+        val pySet = HashSet<String>(400)
+        for (py in map.values) {
+            val norm = py.lowercase().replace('ü', 'v').replace("u:", "v")
+            pySet.add(norm)
+            // 同时容纳两种写法：若原拼含 v（ü），也登记其 u 写法，容错
+            if ('v' in norm) pySet.add(norm.replace('v', 'u'))
+        }
+        allPinyins = pySet
+        Log.i(TAG, "拼音表加载完成: ${map.size} 字, 合法拼音 ${pySet.size} 个, 耗时 ${System.currentTimeMillis() - t0}ms")
+    }
+
     /** 后台加载（幂等）。应用/IME 启动时调用一次。 */
     fun preload(context: Context) {
         synchronized(this) {
@@ -53,31 +107,7 @@ object PinyinMap {
                 val t0 = System.currentTimeMillis()
                 val json = context.assets.open("pinyin_dict.json")
                     .bufferedReader().use { it.readText() }
-                val obj = JSONObject(json)
-                // 预估容量，避免反复扩容
-                val map = HashMap<Char, String>(20000)
-                val keys = obj.keys()
-                while (keys.hasNext()) {
-                    val py = keys.next()
-                    val chars = obj.optString(py)
-                    for (c in chars) {
-                        // 首次出现的读音优先（json 中常用读音在前）
-                        if (!map.containsKey(c)) map[c] = py
-                    }
-                }
-                charToPinyin = map
-                loaded = true
-                // 构建全拼音集合（无声调，ü→v 归一），供 T9 段「合法拼音」静态查表。
-                // json 中 ü 存储形式可能是 v 或 u，统一归一为 v 后入库，避免查表漏匹配。
-                val pySet = HashSet<String>(400)
-                for (py in map.values) {
-                    val norm = py.lowercase().replace('ü', 'v').replace("u:", "v")
-                    pySet.add(norm)
-                    // 同时容纳两种写法：若原拼含 v（ü），也登记其 u 写法，容错
-                    if ('v' in norm) pySet.add(norm.replace('v', 'u'))
-                }
-                allPinyins = pySet
-                Log.i(TAG, "拼音表加载完成: ${map.size} 字, 合法拼音 ${pySet.size} 个, 耗时 ${System.currentTimeMillis() - t0}ms")
+                parseAndInstall(json, t0)
             } catch (e: Throwable) {
                 Log.e(TAG, "拼音表加载失败: ${e.message}")
             } finally {

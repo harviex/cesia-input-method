@@ -4,7 +4,6 @@ import com.cesia.input.engine.PinyinMap
 import com.cesia.input.utils.ClipboardMatcher
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,13 +21,9 @@ class ClipboardMatcherTest {
 
     @Before
     fun setUp() {
+        // 同步加载(PinyinMap.loadBlocking)，原因见 PinyinMapTest：后台线程读 assets 在 Robolectric 下卡死
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        PinyinMap.preload(ctx)
-        val deadline = System.currentTimeMillis() + 30_000
-        while (!PinyinMap.isReady) {
-            if (System.currentTimeMillis() > deadline) fail("PinyinMap preload 超时未就绪")
-            Thread.sleep(50)
-        }
+        assertTrue("PinyinMap 同步加载应成功", PinyinMap.loadBlocking(ctx))
     }
 
     @Test

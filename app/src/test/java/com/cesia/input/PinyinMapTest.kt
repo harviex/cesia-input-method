@@ -3,7 +3,6 @@ package com.cesia.input
 import com.cesia.input.engine.PinyinMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,13 +23,10 @@ class PinyinMapTest {
 
     @Before
     fun setUp() {
+        // 同步加载：Robolectric 下后台线程读 assets 会卡死（CI 实测全挂在等待就绪），
+        // 故测试走与生产共用解析逻辑的 loadBlocking 同步入口。
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        PinyinMap.preload(ctx)
-        val deadline = System.currentTimeMillis() + 30_000
-        while (!PinyinMap.isReady) {
-            if (System.currentTimeMillis() > deadline) fail("PinyinMap preload 超时未就绪")
-            Thread.sleep(50)
-        }
+        assertTrue("PinyinMap 同步加载应成功", PinyinMap.loadBlocking(ctx))
     }
 
     @Test
