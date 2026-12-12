@@ -42,6 +42,17 @@ object PinyinMap {
 
     val isReady: Boolean get() = loaded
 
+    /** 读取词典 JSON：优先 AssetManager（生产），失败回退 classpath（JVM 单测环境，与 OpenCCConverter 同策略）。 */
+    private fun readDictJson(context: Context): String {
+        return try {
+            context.assets.open("pinyin_dict.json").bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            PinyinMap::class.java.classLoader?.getResourceAsStream("pinyin_dict.json")
+                ?.bufferedReader()?.use { it.readText() }
+                ?: throw e
+        }
+    }
+
     /**
      * 同步加载（解析+安装一步到位）。供单元测试与需要确定就绪的调用方使用；
      * 生产路径仍走 preload 的后台线程，两者共用同一份解析逻辑（parseAndInstall），
@@ -55,8 +66,7 @@ object PinyinMap {
         }
         return try {
             val t0 = System.currentTimeMillis()
-            val json = context.assets.open("pinyin_dict.json")
-                .bufferedReader().use { it.readText() }
+            val json = readDictJson(context)
             parseAndInstall(json, t0)
             loaded
         } catch (e: Throwable) {
@@ -105,8 +115,7 @@ object PinyinMap {
         Thread {
             try {
                 val t0 = System.currentTimeMillis()
-                val json = context.assets.open("pinyin_dict.json")
-                    .bufferedReader().use { it.readText() }
+                val json = readDictJson(context)
                 parseAndInstall(json, t0)
             } catch (e: Throwable) {
                 Log.e(TAG, "拼音表加载失败: ${e.message}")
