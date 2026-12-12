@@ -716,17 +716,10 @@ class CesiaInputMethod : InputMethodService(), KeyboardView.OnKeyboardActionList
             if (clipboardFilteredItems.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    /** 剪贴板搜索匹配：支持中文直接匹配、拼音首字母匹配、全拼匹配 */
-    private fun matchesClipboardFilter(text: String, filter: String): Boolean {
-        val f = filter.trim().lowercase()
-        if (f.isEmpty()) return true
-        // 1. 直接包含匹配（中文、英文、数字）
-        if (text.contains(f, ignoreCase = true)) return true
-        // 2. 拼音匹配：将文本转为拼音首字母和全拼进行匹配（宽松模式：生僻字跳过不影响整体匹配）
-        val pinyinFirst = PinyinMap.toFirstLettersLoose(text)
-        val pinyinFull = PinyinMap.toFullLoose(text)
-        return pinyinFirst.contains(f, ignoreCase = true) || pinyinFull.contains(f, ignoreCase = true)
-    }
+    /** 剪贴板搜索匹配：支持中文直接匹配、拼音首字母匹配、全拼匹配。
+     *  逻辑已抽到 utils/ClipboardMatcher 以便单测（2026-12-12 回归网第一批）。 */
+    private fun matchesClipboardFilter(text: String, filter: String): Boolean =
+        com.cesia.input.utils.ClipboardMatcher.matches(text, filter)
 
     /** 将中文转为拼音首字母（如：你好 -> nh）。造词登记用严格模式：有生僻字查不到即返回空串，
      *  避免登记半截错码污染用户词库。 */
