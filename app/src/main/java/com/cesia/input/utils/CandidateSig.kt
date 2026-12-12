@@ -15,9 +15,9 @@ object CandidateSig {
     /** 计算签名。语义与原 updateCandidateBar 逐字一致（含各 hashCode 组合与 xor）。 */
     fun compute(
         composing: Boolean,
-        pinyin: String,
+        pinyin: CharSequence,
         allCands: List<String>,
-        t9SpellPrefix: String,
+        t9SpellPrefix: CharSequence,
         isTraditional: Boolean,
         isPanelExpanded: Boolean,
         isAssociationMode: Boolean,
