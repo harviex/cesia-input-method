@@ -3078,16 +3078,16 @@ class CesiaInputMethod : InputMethodService(), KeyboardView.OnKeyboardActionList
         // 避免每次按键无谓的 adapter 重排与 notifyDataSetChanged（影响跟手速度）。
         // 注：不含 isNewsMode —— 新闻态只决定「无输入时顶栏显示新闻」，绝不参与候选重建判定，
         // 否则新闻模式开启/关闭的翻转会误触发 sig 短路或改变候选渲染路径，干扰出词。
-        val sig = ((composing.hashCode() * 31 + pinyin.hashCode()) * 31 + allCands.hashCode()) xor
-            ((t9SpellPrefix.hashCode() * 31 + isTraditional.hashCode() * 31
-                + isPanelExpanded.hashCode() * 31 + isAssociationMode.hashCode() * 31
-                + associationCandidates.hashCode()))
-        if (sig == lastCandSig) {
-            // 防御：若当前有输入/候选，但候选栏 adapter 仍停在新闻首条态（newsMode），
-            // 说明新闻模式残留干扰了出词 —— 无视 sig 短路，继续往下正常渲染候选词。
-            val stuckInNews = (composing || pinyin.isNotEmpty() || isAssociationMode || isEnglishMode)
-                && candidateAdapter?.newsMode == true
-            if (!stuckInNews) return
+        val sig = com.cesia.input.utils.CandidateSig.compute(
+            composing, pinyin, allCands, t9SpellPrefix, isTraditional,
+            isPanelExpanded, isAssociationMode, associationCandidates
+        )
+        val stuckInNews = (composing || pinyin.isNotEmpty() || isAssociationMode || isEnglishMode)
+            && candidateAdapter?.newsMode == true
+        // sig 未变且无残留 → 跳过整轮重建（原实现：if (!stuckInNews) return）
+        if (com.cesia.input.utils.CandidateSig.shouldSkip(sig, lastCandSig, stuckInNews)) return
+        // sig 未变但卡在新闻态 → 清掉 newsMode 后继续重建（无视短路）
+        if (sig == lastCandSig && stuckInNews) {
             newsBarActive = false
             candidateAdapter?.newsMode = false
         }
